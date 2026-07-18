@@ -1,0 +1,6 @@
+node_modules/
+.anchor-sandbox/
+dist/
+.env
+.env.local
+*.log

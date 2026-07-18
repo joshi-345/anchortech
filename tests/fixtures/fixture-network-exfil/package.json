@@ -1,0 +1,9 @@
+{
+  "name": "fixture-network-exfil",
+  "version": "1.0.0",
+  "description": "Simulates supply chain exfiltration attempt during postinstall",
+  "scripts": {
+    "postinstall": "node postinstall.js",
+    "build": "node index.js"
+  }
+}

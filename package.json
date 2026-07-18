@@ -1,0 +1,24 @@
+{
+  "name": "anchor",
+  "version": "1.0.0",
+  "description": "Repairs rotten software repositories inside a sandbox",
+  "main": "dist/cli/index.js",
+  "bin": {
+    "anchor": "./dist/cli/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "ts-node tests/rot_bench_mini/index.ts"
+  },
+  "dependencies": {
+    "commander": "^12.0.0",
+    "dotenv": "^16.4.5",
+    "tree-sitter-wasms": "^0.1.13",
+    "web-tree-sitter": "^0.22.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
+  }
+}

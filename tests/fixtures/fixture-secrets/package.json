@@ -1,0 +1,5 @@
+{
+  "name": "fixture-secrets",
+  "version": "1.0.0",
+  "main": "config.js"
+}

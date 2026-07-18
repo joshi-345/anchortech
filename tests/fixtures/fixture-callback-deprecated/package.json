@@ -1,0 +1,9 @@
+{
+  "name": "fixture-callback-deprecated",
+  "version": "1.0.0",
+  "description": "Uses deprecated request library",
+  "main": "index.js",
+  "scripts": {
+    "build": "node validate.js"
+  }
+}
