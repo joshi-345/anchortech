@@ -200,7 +200,7 @@ export class LocalDirectorySandboxProvider implements SandboxProvider {
       const options = {
         cwd: this.sandboxPath,
         env: runEnv,
-        shell: true
+        shell: process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
       };
 
       // Wrap command name for Windows commands if needed (e.g. npm -> npm.cmd)
