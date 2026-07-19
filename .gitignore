@@ -1,4 +1,5 @@
 .anchor-sandbox/
+tests/.rot-bench-workspace/
 dist/
 .env
 .env.local
