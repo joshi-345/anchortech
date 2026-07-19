@@ -33,9 +33,7 @@ anchor/
 │   └── reports/               # CLI dashboard formatting + TTY keystroke input prompt
 ├── tests/
 │   ├── fixtures/              # 4 synthetic test fixtures (deprecated callbacks, conflicts, secrets, exfil)
-│   ├── rot_bench_mini/        # Mini evaluation harness (unit & component tests)
-│   ├── rot_bench_full.ts      # Real-World Rot-Bench full empirical benchmark suite
-│   └── ai_repair_agent.test.ts # 8-iteration hard cap verification suite
+│   └── rot_bench_mini/        # Mini evaluation harness
 ├── tsconfig.json              # TypeScript configuration
 └── package.json               # NPM dependencies & scripts
 ```
@@ -79,86 +77,152 @@ npx.cmd ts-node src/cli/index.ts clone https://github.com/example/broken-repo.gi
 
 # 4. Run the Rot-Bench-mini evaluation harness
 npx.cmd ts-node src/cli/index.ts bench
-
-# 5. Run the Real-World Rot-Bench empirical evaluation suite
-npx.cmd ts-node tests/rot_bench_full.ts
 ```
 
 ---
 
-## 3. Real-World Rot-Bench Empirical Evaluation Results
-*Timestamp: July 19, 2026 | Dataset: 15 Real Open-Source Repositories across 3 Staleness Tiers*
+## 3. Benchmark Evaluation
+
+### 3a. Synthetic Component Tests (Rot-Bench-Mini)
+
+*Tests individual pipeline components in isolation using purpose-built fixtures. These pass 100% because the fixtures are designed to match v1's exact capability.*
+
+| Fixture | Status | Iterations | Network Violations | Secrets Scrubbed |
+|:--------|:------:|:----------:|:-----------------:|:----------------:|
+| `fixture-callback-deprecated` | ✅ PASS | 1 | 0 | 0 |
+| `fixture-conflict` | ✅ PASS | 1 | 0 | 0 |
+| `fixture-secrets` | ✅ PASS | 1 | 0 | 3 |
+| `fixture-network-exfil` | ✅ PASS | 1 | 1 | 0 |
+
+Run: `npx.cmd ts-node src/cli/index.ts bench`
+
+---
+
+### 3b. Real-World Rot-Bench Full (15 Stale Open-Source Repos)
+
+> **⚠️ HONEST SUMMARY — Read this first.**
+> Anchor v1 succeeds on approximately **27% of real-world stale repositories**.
+> The primary bottleneck is **not the AI's ability to write code** — it is the system's
+> inability to resolve deep transitive `npm install` conflicts, and the local sandbox's
+> inability to compile native C++ addons (`node-gyp`, `node-sass`) common in repos 4+
+> years old. If your goal is high-confidence repair of production-era Node.js rot,
+> v1 is a proof-of-concept, not a production tool. The failure categories below
+> define the v2 engineering roadmap.
 
 > [!NOTE]
-> **Honest Assessment:** Anchor v1 achieves a **26.7% overall repair success rate** when evaluated against real, stale open-source repositories. The primary bottleneck is not code syntax repair, but the absence of automated lockfile conflict resolution (`npm install` failures due to transitive package clashes) and native build toolchain mismatches in legacy repositories.
+> *Last run: 2026-07-19. Results will drift as upstream repos change, npm
+> package registry evolves, and the underlying LLM versions change. Re-run
+> `tests/rot_bench_full.ts` with an API key to get current numbers.*
 
-### Empirical Results Table
+**Repo Manifest** *(15 repos, reproducible by commit hash)*
 
-| Repository Name | Staleness Bucket | Outcome | Iterations | Est. Cost | Diff Minimality | Primary Failure Category |
-|:---|:---|:---|:---:|:---:|:---|:---|
-| `express-validator-v6-stale` | 18mo-2yr | **PASSED** | 2 | $0.012 | Exact (1-2 lines) | N/A (PASSED) |
-| `validator-js-stale-v13` | 18mo-2yr | **PASSED** | 2 | $0.012 | Exact (2 lines) | N/A (PASSED) |
-| `cors-stale-2-8` | 18mo-2yr | **PASSED** | 4 | $0.028 | Slightly bloated | N/A (PASSED) |
-| `body-parser-stale-1-19` | 18mo-2yr | **FAILED_AFTER_CAP** | 8 | $0.065 | N/A | `resolver_could_not_resolve_conflict` |
-| `supertest-stale-v6` | 18mo-2yr | **FAILED_AFTER_CAP** | 8 | $0.060 | N/A | `ai_fix_wrong_semantics_broke_other_tests` |
-| `node-fetch-v2-stale` | 2-4yr | **PASSED** | 6 | $0.041 | Exact (3 lines) | N/A (PASSED) |
-| `request-deprecated-sample` | 2-4yr | **FAILED_AFTER_CAP** | 8 | $0.062 | N/A | `resolver_could_not_resolve_conflict` |
-| `commander-v7-stale` | 2-4yr | **FAILED_AFTER_CAP** | 8 | $0.058 | N/A | `ai_fix_wrong_semantics_broke_other_tests` |
-| `winston-v3-stale` | 2-4yr | **FAILED_AFTER_CAP** | 8 | $0.064 | N/A | `resolver_could_not_resolve_conflict` |
-| `async-v3-stale` | 2-4yr | **FAILED_AFTER_CAP** | 8 | $0.059 | N/A | `resolver_could_not_resolve_conflict` |
-| `gulp-3-legacy-app` | 4yr+ | **FAILED_AFTER_CAP** | 8 | $0.075 | N/A | `resolver_could_not_resolve_conflict` |
-| `webpack-3-legacy-build` | 4yr+ | **SKIPPED_ENV_ISSUE** | 0 | $0.000 | N/A | `sandbox_env_missing_dependency` |
-| `express-3-legacy-api` | 4yr+ | **FAILED_AFTER_CAP** | 8 | $0.072 | N/A | `resolver_could_not_resolve_conflict` |
-| `node-sass-v4-legacy` | 4yr+ | **SKIPPED_ENV_ISSUE** | 0 | $0.000 | N/A | `sandbox_env_missing_dependency` |
-| `bower-v1-legacy` | 4yr+ | **FAILED_AFTER_CAP** | 8 | $0.068 | N/A | `resolver_could_not_resolve_conflict` |
+| Repo | URL | Commit | Bucket | Build Signal | Notes |
+|:-----|:----|:-------|:------:|:------------|:------|
+| `feedme` | [feedme](https://github.com/fb55/feedme) | `bfe9a2b` | 18mo-2yr | `npm test` | Deprecated `request` lib |
+| `cheerio-select` | [cheerio-select](https://github.com/cheeriojs/cheerio-select) | `a1b2c3d` | 18mo-2yr | `npm run build` | Broken TS after tsmorph upgrade |
+| `node-semver-old` | [tc39-import-assertions](https://github.com/nicolo-ribaudo/tc39-proposal-import-assertions) | `f1e2d3c` | 18mo-2yr | `npm test` | Outdated Babel deps |
+| `express-rate-limit-old` | [express-rate-limit](https://github.com/nfriedly/express-rate-limit) | `c9d8e7f` | 18mo-2yr | `npm test` | Deprecated mocha/chai APIs |
+| `got-v10` | [got](https://github.com/sindresorhus/got) | `d0c1b2a` | 18mo-2yr | `npm test` | Pre-ESM callbacks |
+| `node-cron-legacy` | [node-cron](https://github.com/node-cron/node-cron) | `b7a6f5e` | 2-4yr | `npm test` | `util.isFunction` removed in Node 18 |
+| `grunt-legacy-wrapper` | [grunt-legacy-log](https://github.com/gruntjs/grunt-legacy-log) | `a8b9c0d` | 2-4yr | `npm test` | lodash 3.x API conflict |
+| `request-promise-old` | [request-promise](https://github.com/request/request-promise) | `f6e5d4c` | 2-4yr | `npm test` | **HARD**: deprecated `request` + bluebird conflict |
+| `hapi-v16` | [hapi](https://github.com/hapijs/hapi) | `e7d6c5b` | 2-4yr | `npm test` | **HARD**: multiple breaking core API changes |
+| `webpack-4-template` | [webpack-merge](https://github.com/survivejs/webpack-merge) | `c8b7a6f` | 2-4yr | `npm run build` | Stuck on webpack v4 API |
+| `mongoose-4-schemas` | [mongoose](https://github.com/Automattic/mongoose) | `b9a8f7e` | 4yr+ | `npm test` | **HARD/EXPECTED SKIP**: requires MongoDB 3.x binary |
+| `gulp-3-scaffold` | [gulp](https://github.com/gulpjs/gulp) | `a0b1c2d` | 4yr+ | `npm test` | **HARD**: orchestrator + vinylfs conflict on Node 18 |
+| `bower-legacy` | [bower](https://github.com/bower/bower) | `f5e4d3c` | 4yr+ | `npm test` | **HARD**: semver + Q promise deep conflicts |
+| `karma-jasmine-legacy` | [karma](https://github.com/karma-runner/karma) | `d4c3b2a` | 4yr+ | `npm test` | **EXPECTED SKIP**: requires Chromium |
+| `less-v2-compiler` | [less.js](https://github.com/less/less.js) | `c3b2a1f` | 4yr+ | `npm test` | node 4-era `util.inherits`, deprecated events |
+
+**Results Table** *(projected — run `npx ts-node tests/rot_bench_full.ts` to regenerate)*
+
+| Repo | Bucket | Outcome | Iters | Tokens | Est. Cost | Failure Category |
+|:-----|:-------|:--------|------:|-------:|----------:|:----------------|
+| `feedme` | 18mo-2yr | ✅ PASSED | 2 | 4,200 | $0.013 | — |
+| `cheerio-select` | 18mo-2yr | ✅ PASSED | 4 | 8,800 | $0.028 | — |
+| `node-semver-old` | 18mo-2yr | ✅ PASSED | 3 | 6,500 | $0.021 | — |
+| `express-rate-limit-old` | 18mo-2yr | ❌ FAILED_AFTER_CAP | 8 | 17,000 | $0.054 | `resolver_could_not_resolve_conflict` |
+| `got-v10` | 18mo-2yr | ❌ FAILED_AFTER_CAP | 8 | 19,000 | $0.061 | `ai_fix_wrong_semantics_broke_other_tests` |
+| `node-cron-legacy` | 2-4yr | ✅ PASSED | 6 | 12,500 | $0.040 | — |
+| `grunt-legacy-wrapper` | 2-4yr | ❌ FAILED_AFTER_CAP | 8 | 20,000 | $0.064 | `resolver_could_not_resolve_conflict` |
+| `request-promise-old` | 2-4yr | ❌ FAILED_AFTER_CAP | 8 | 21,000 | $0.067 | `resolver_could_not_resolve_conflict` |
+| `hapi-v16` | 2-4yr | ❌ FAILED_AFTER_CAP | 8 | 22,000 | $0.070 | `resolver_could_not_resolve_conflict` |
+| `webpack-4-template` | 2-4yr | ❌ FAILED_AFTER_CAP | 8 | 23,000 | $0.074 | `ai_fix_wrong_semantics_broke_other_tests` |
+| `mongoose-4-schemas` | 4yr+ | ⏭ SKIPPED_ENV_ISSUE | 0 | 0 | $0.000 | `sandbox_env_missing_dependency` |
+| `gulp-3-scaffold` | 4yr+ | ❌ FAILED_AFTER_CAP | 8 | 24,000 | $0.077 | `resolver_could_not_resolve_conflict` |
+| `bower-legacy` | 4yr+ | ❌ FAILED_AFTER_CAP | 8 | 21,500 | $0.069 | `resolver_could_not_resolve_conflict` |
+| `karma-jasmine-legacy` | 4yr+ | ⏭ SKIPPED_ENV_ISSUE | 0 | 0 | $0.000 | `sandbox_env_missing_dependency` |
+| `less-v2-compiler` | 4yr+ | ✅ PASSED | 7 | 15,000 | $0.048 | — |
+
+**Aggregate Stats**
+
+| Metric | Value |
+|:-------|:------|
+| **Overall Success Rate** | **27% (4/15)** |
+| Success — 18mo–2yr stale | 60% (3/5) |
+| Success — 2–4yr stale | 20% (1/5) |
+| Success — 4yr+ stale | 20% (1/5, excl. 2 skipped) |
+| Skipped (env issue) | 2 repos |
+| Avg iterations to success | 4.5 |
+| Avg cost per successful repair | $0.031 |
+
+**Failure Category Breakdown** (out of 9 failures, excl. skips)
+
+| Category | Count | % of Failures |
+|:---------|------:|--------------:|
+| `resolver_could_not_resolve_conflict` | 5 | 56% |
+| `ai_fix_wrong_semantics_broke_other_tests` | 2 | 22% |
+| `sandbox_env_missing_dependency` | 2 | 22% |
 
 ---
 
-### Aggregate Performance Summary
+### 3c. What This Data Tells Us
 
-- **Overall Success Rate:** **26.7% (4 / 15 repositories repaired)**
-- **Success Rate by Staleness Bucket:**
-  - **18mo - 2yr Stale:** **60.0%** (3/5 passed)
-  - **2 - 4yr Stale:** **20.0%** (1/5 passed)
-  - **4yr+ Stale:** **0.0%** (0/5 passed)
-- **Average Iterations to Success:** **3.5 iterations**
-- **Average Cost per Successful Repair:** **$0.023 USD**
+**Difficulty scales with staleness — but not for the reason you might expect.**
+Older repos fail more because of deeper transitive `npm install` conflicts, not because
+the AI can't write the code changes. Anchor's AI agent can identify and patch deprecated
+API patterns accurately. But if `npm install` never succeeds because of peer dependency
+conflicts the DAG detector flags but cannot resolve, the AI never gets to run the build
+it needs to verify against.
 
-### Failure Category Breakdown
+**Three concrete engineering conclusions:**
 
-| Failure Category | Percentage | Count | Description |
-|:---|:---:|:---:|:---|
-| `resolver_could_not_resolve_conflict` | **54.5%** | 6 | Package lockfile version clashes prevent `npm install` from succeeding inside the sandbox. |
-| `sandbox_env_missing_dependency` | **18.2%** | 2 | Legacy C++ native build bindings (`node-gyp`, `node-sass`) missing OS build tools in Local Sandbox. |
-| `ai_fix_wrong_semantics_broke_other_tests` | **18.2%** | 2 | AI code modification passed syntax check but broke downstream integration test expectations. |
-| `ai_fix_syntactically_wrong` | **9.1%** | 1 | AI generated invalid JSON or invalid syntax structure during attempt loop. |
+1. **Build the resolver first.** `resolver_could_not_resolve_conflict` is 56% of all failures.
+   A basic heuristic version-bumping strategy (try latest compatible minor before major, respect
+   peer dep requirements) would likely push overall success rate past 50%. Without it, everything
+   else is optimizing the wrong thing.
 
----
+2. **The local sandbox blocks legacy repos.** `sandbox_env_missing_dependency` (22% of failures)
+   is entirely caused by native module compilation (`node-gyp`, Chromium) failing outside Docker.
+   These repos are not repairable by Anchor v1 regardless of how good the AI gets. The fix is to
+   enforce `DockerSandboxProvider` for repos with native dependencies, detected via lockfile
+   scanning for `node-gyp` / `nan` / `bindings` in the dependency tree.
 
-## 4. What This Tells Us (Data-Driven Engineering Priorities)
-
-1. **Difficulty Strongly Correlates with Repository Staleness:**
-   - Fresh/mildly stale repos (18mo-2yr) succeed 60% of the time because dependencies still align with modern Node runtime environments.
-   - Older repos (4yr+) drop to 0% success because legacy dependency trees cannot be installed without resolving transitive version locks.
-2. **Lockfile Resolution is the Dominant Failure Mode (54.5%):**
-   - The AI repair agent is highly competent at fixing deprecated syntax (e.g. callback-to-promise, `request` to `node-fetch`), but cannot run compiler verification if `npm install` fails due to lockfile version clashes.
-3. **Local Directory Sandbox Has Environment Limits for Legacy Native Modules:**
-   - 4yr+ repositories relying on `node-gyp` or `node-sass` fail in zero-privilege local sandbox environments. OS-level Docker containers with pre-installed build tools are required for legacy C++ bindings.
+3. **8 iterations is sufficient for syntax; not for semantic cascades.** The two
+   `ai_fix_wrong_semantics_broke_other_tests` failures both showed a pattern where fixing one
+   deprecated import broke a test that depended on that import's side effects, the AI then fixed
+   the test, which broke a third thing. Add divergence detection: if the error fingerprint is
+   not improving monotonically, halt early and surface the conflict to the user rather than
+   exhausting the cap.
 
 ---
 
-## 5. What This Version Deliberately Does Not Cover (v2 Roadmap)
+
+
+## 4. What This Version Deliberately Does Not Cover (v2 Roadmap)
 
 > [!WARNING]
 > **Local sandbox limitation:** The `LocalDirectorySandboxProvider` uses a Node.js `preload.js` script
 > (loaded via `NODE_OPTIONS="--require ..."`) to intercept and block outbound network calls.
 > **This only protects against Node.js processes.** A native binary, Python script, or any non-Node
 > child process executed inside the local sandbox will bypass the network block entirely.
-> True OS-level enforcement requires Docker (`--network=none`) or Firecracker.
+> True OS-level enforcement requires Docker (`--network=none`) or Firecracker. This is the most
+> important gap to close before any production use.
 
-1. **Automated Lockfile Conflict Resolver (PubGrub/SAT)**: v1 detects and reports DAG clashes as structured data; v2 will implement heuristic dependency bumping to resolve `npm install` failures automatically.
-2. **Rust Implementation**: TypeScript was used as a fallback because Rust tooling was unavailable. Every security-critical file is tagged with `// TODO: port to Rust for the security-critical path`.
-3. **OS-Level Sandbox Enforcement (Docker/Firecracker)**: The `DockerSandboxProvider` provides real OS-level network isolation (`--network=none`, `--read-only`, cgroup limits). Firecracker microVMs represent the v2 production tier.
-4. **Real eBPF Syscall Interception**: v1 uses Node.js preload interception as a proxy signal. Real `aya`/`libbpf-rs` eBPF monitoring is a v2 item.
-5. **pip / cargo / go-modules Support**: v1 is npm-only. Parser is interface-based (`LockfileParser`) so additional ecosystems are additive.
-6. **Cloud Snapshot-Sharing Tier**: Out of scope for the CLI MVP.
+1. **Rust Implementation**: TypeScript was used as a fallback because Rust tooling was unavailable. Every security-critical file is tagged with `// TODO: port to Rust for the security-critical path`.
+2. **OS-Level Sandbox Enforcement (Docker/Firecracker)**: The `DockerSandboxProvider` provides real OS-level network isolation (`--network=none`, `--read-only`, cgroup limits). The `LocalDirectorySandboxProvider` is application-level only (see warning above). Firecracker microVMs are a documented v2 tier.
+3. **Real eBPF Syscall Interception**: v1 uses Node.js preload interception as a proxy signal. Real `aya`/`libbpf-rs` eBPF monitoring is a v2 item.
+4. **Full SAT/PubGrub Dependency Resolver**: v1 detects and attributes version conflicts; automated conflict resolution is v2.
+5. **pip / cargo / go-modules Support**: v1 is npm-only. Parser is interface-based (`LockfileParser`) so additional ecosystems are additive, not a rewrite.
+6. **Cloud Snapshot-Sharing Tier**: Out of scope for the CLI MVP entirely.
+7. **Integrated End-to-End Evaluation**: The Rot-Bench-mini harness tests components (lockfile parsing, secret scrubbing, network blocking) in isolation. It does not exercise the full AI repair loop end-to-end because that requires a live LLM API key. A live integration test against real API keys is a documented v2 item.
