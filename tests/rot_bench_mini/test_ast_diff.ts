@@ -1,10 +1,10 @@
-import { ASTDiffEngine } from '../src/core/ast_diff';
+import { ASTDiffEngine } from '../../src/core/ast_diff';
 import * as path from 'path';
 
 async function runTest() {
   console.log('Initializing ASTDiffEngine tests...');
   const engine = new ASTDiffEngine();
-  const workspacePath = path.resolve(__dirname, '..');
+  const workspacePath = path.resolve(__dirname, '../..');
 
   const oldCode = `
     // Deprecated request library import

@@ -1,9 +1,9 @@
-import { getSandboxProvider } from '../src/core/sandbox';
+import { getSandboxProvider } from '../../src/core/sandbox';
 import * as path from 'path';
 import * as fs from 'fs';
 
 async function runTest() {
-  const workspacePath = path.resolve(__dirname, '..');
+  const workspacePath = path.resolve(__dirname, '../..');
   console.log(`Initializing sandbox provider for workspace: ${workspacePath}`);
 
   const provider = await getSandboxProvider(workspacePath);

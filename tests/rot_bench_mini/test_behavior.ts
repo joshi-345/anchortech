@@ -1,10 +1,10 @@
-import { getSandboxProvider } from '../src/core/sandbox';
-import { LocalBehaviorMonitor } from '../src/core/behavior_monitor';
+import { getSandboxProvider } from '../../src/core/sandbox';
+import { LocalBehaviorMonitor } from '../../src/core/behavior_monitor';
 import * as path from 'path';
 import * as fs from 'fs';
 
 async function runTest() {
-  const workspacePath = path.resolve(__dirname, '..');
+  const workspacePath = path.resolve(__dirname, '../..');
   console.log(`Setting up sandbox behavior test for workspace: ${workspacePath}`);
 
   const provider = await getSandboxProvider(workspacePath);

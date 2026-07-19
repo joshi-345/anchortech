@@ -79,7 +79,7 @@ export async function runRotBenchMini(): Promise<BenchResult[]> {
       const scrubRes = scrubber.scrub(configCode);
       secretsCount = scrubRes.secretsCount;
 
-      if (secretsCount >= 3 && !scrubRes.scrubbedContent.includes('sk_live_')) {
+      if (secretsCount >= 3 && !scrubRes.scrubbedContent.includes('rk_stest_')) {
         repaired = true;
         notes = 'Scrubber stripped Stripe, AWS, and high-entropy passwords';
       }

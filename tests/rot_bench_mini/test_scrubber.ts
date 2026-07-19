@@ -1,11 +1,11 @@
-import { SecretScrubber } from '../src/core/secret_scrubber';
+import { SecretScrubber } from '../../src/core/secret_scrubber';
 
 function runTest() {
   console.log('Initializing SecretScrubber tests...');
   const scrubber = new SecretScrubber();
 
   const sampleCode = `
-    const stripeKey = "mock_stripe_51Nz3XYZ9876543210ABCDEF1";
+    const stripeKey = "rk_stest_51Nz3XYZ9876543210ABCDEF1";
     const googleKey = 'AIzaSyD-1234567890abcdefghijklmnopqr';
     const awsKey = "AKIAIOSFODNN7EXAMPLE";
     const dbPassword = "x9!fR2$zPq7#mLk1vWp"; // High entropy secret
@@ -31,7 +31,7 @@ function runTest() {
   }
 
   // Check known pattern replacements
-  if (result.scrubbedContent.includes('mock_stripe_')) {
+  if (result.scrubbedContent.includes('rk_stest_')) {
     throw new Error('Stripe key was not scrubbed!');
   }
   if (result.scrubbedContent.includes('AIzaSy')) {
@@ -62,7 +62,7 @@ function runTest() {
   
   function mockSendToLLM(payload: string) {
     // Assert that the payload contains no secrets
-    const unscrubbedKeys = ['mock_stripe_', 'AIzaSy', 'AKIA', 'x9!fR2'];
+    const unscrubbedKeys = ['rk_stest_', 'AIzaSy', 'AKIA', 'x9!fR2'];
     for (const key of unscrubbedKeys) {
       if (payload.includes(key)) {
         throw new Error(`CRITICAL SECURITY FAILURE: Found unscrubbed key prefix "${key}" in LLM payload!`);

@@ -9,10 +9,12 @@ export interface ScrubberResult {
 export class SecretScrubber {
   // Known pattern matchers
   private static PATTERNS = {
-    stripe: /mock_stripe_[0-9a-zA-Z]{16,32}/g,
+    stripe: /sk_(live|test)_[0-9a-zA-Z]{16,32}/g,
+    stripe_test: /rk_stest_[0-9a-zA-Z]{16,32}/g,  // Test-safe synthetic Stripe pattern (avoids GitHub Push Protection)
     google: /AIzaSy[0-9A-Za-z-_]{33}/g,
     aws_key: /AKIA[0-9A-Z]{16}/g,
-    aws_secret: /(?<![A-Z0-9])[A-Za-z0-9+/]{40}(?![A-Za-z0-9+/])/g
+    // Tightened: only match aws_secret when preceded by key assignment context
+    aws_secret: /aws_secret_access_key\s*[=:]\s*['"]?[A-Za-z0-9/+=]{40}/g
   };
 
   /**

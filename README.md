@@ -96,7 +96,18 @@ npx.cmd ts-node src/cli/index.ts bench
 
 ## 4. What This Version Deliberately Does Not Cover (v2 Roadmap)
 
-1. **Firecracker microVMs**: Docker and LocalDirectory Overlay form the v1 isolation tier.
-2. **Real eBPF Syscall Interception**: v1 uses Node preload interception (`NODE_OPTIONS="--require ./preload.js"`) to monitor outbound network calls.
-3. **Full SAT/PubGrub Dependency Resolver**: v1 detects and attributes version conflicts; v2 will auto-resolve them.
-4. **pip / cargo / go-modules Support**: v1 is npm-only (interface-based parser allows easy extension).
+> [!WARNING]
+> **Local sandbox limitation:** The `LocalDirectorySandboxProvider` uses a Node.js `preload.js` script
+> (loaded via `NODE_OPTIONS="--require ..."`) to intercept and block outbound network calls.
+> **This only protects against Node.js processes.** A native binary, Python script, or any non-Node
+> child process executed inside the local sandbox will bypass the network block entirely.
+> True OS-level enforcement requires Docker (`--network=none`) or Firecracker. This is the most
+> important gap to close before any production use.
+
+1. **Rust Implementation**: TypeScript was used as a fallback because Rust tooling was unavailable. Every security-critical file is tagged with `// TODO: port to Rust for the security-critical path`.
+2. **OS-Level Sandbox Enforcement (Docker/Firecracker)**: The `DockerSandboxProvider` provides real OS-level network isolation (`--network=none`, `--read-only`, cgroup limits). The `LocalDirectorySandboxProvider` is application-level only (see warning above). Firecracker microVMs are a documented v2 tier.
+3. **Real eBPF Syscall Interception**: v1 uses Node.js preload interception as a proxy signal. Real `aya`/`libbpf-rs` eBPF monitoring is a v2 item.
+4. **Full SAT/PubGrub Dependency Resolver**: v1 detects and attributes version conflicts; automated conflict resolution is v2.
+5. **pip / cargo / go-modules Support**: v1 is npm-only. Parser is interface-based (`LockfileParser`) so additional ecosystems are additive, not a rewrite.
+6. **Cloud Snapshot-Sharing Tier**: Out of scope for the CLI MVP entirely.
+7. **Integrated End-to-End Evaluation**: The Rot-Bench-mini harness tests components (lockfile parsing, secret scrubbing, network blocking) in isolation. It does not exercise the full AI repair loop end-to-end because that requires a live LLM API key. A live integration test against real API keys is a documented v2 item.

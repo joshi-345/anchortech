@@ -114,7 +114,27 @@ async function runDiagnostics(targetPath: string) {
   const violations = monitor.getViolations();
   const outboundCalls = violations.map(v => `${v.type}: ${v.target}`);
 
-  // 4. Scrub check
+  // 4. Derive AST bullets from real build output — never hardcode
+  let astBullets: string[] = [];
+  if (buildResult.exitCode === 0) {
+    astBullets = ['Build passed — no structural modifications required.'];
+  } else {
+    // Extract real error lines from stderr/stdout
+    const rawOutput = (buildResult.stderr || buildResult.stdout || '').trim();
+    const errorLines = rawOutput
+      .split('\n')
+      .filter((line: string) => /error|ERR!|failed|cannot find|SyntaxError|TypeError|ReferenceError/i.test(line))
+      .slice(0, 5)  // cap at 5 most relevant lines
+      .map((line: string) => line.trim());
+
+    if (errorLines.length > 0) {
+      astBullets = errorLines;
+    } else {
+      astBullets = [`Build exited with code ${buildResult.exitCode}. Run 'anchor upgrade' to attempt automated repair.`];
+    }
+  }
+
+  // 5. Scrub check on build output
   const scrubber = new SecretScrubber();
   const scrubCheck = scrubber.scrub(buildResult.stdout + '\n' + buildResult.stderr);
 
@@ -123,7 +143,7 @@ async function runDiagnostics(targetPath: string) {
     success: buildResult.exitCode === 0,
     attemptsCount: 1,
     exitCode: buildResult.exitCode,
-    astDiffDerivedBullets: buildResult.exitCode === 0 ? ['Code compiled without modifications'] : ['Build failed in sandbox'],
+    astDiffDerivedBullets: astBullets,
     outboundConnections: outboundCalls,
     secretsScrubbedCount: scrubCheck.secretsCount,
     tokenCount: 0,

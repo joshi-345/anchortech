@@ -1,9 +1,9 @@
 import * as path from 'path';
-import { NpmLockfileParser } from '../src/core/lockfile_parser';
-import { DependencyDAG } from '../src/core/dag';
+import { NpmLockfileParser } from '../../src/core/lockfile_parser';
+import { DependencyDAG } from '../../src/core/dag';
 
 function runTest() {
-  const lockfilePath = path.resolve(__dirname, 'fixtures/fixture-conflict/package-lock.json');
+  const lockfilePath = path.resolve(__dirname, '../fixtures/fixture-conflict/package-lock.json');
   console.log(`Testing lockfile parsing and DAG generation on: ${lockfilePath}`);
 
   const parser = new NpmLockfileParser();
