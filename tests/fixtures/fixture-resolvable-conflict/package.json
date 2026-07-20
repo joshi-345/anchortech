@@ -1,0 +1,12 @@
+{
+  "name": "fixture-resolvable-conflict",
+  "version": "1.0.0",
+  "description": "Test fixture: two dependencies requiring conflicting versions of lodash",
+  "scripts": {
+    "build": "node index.js"
+  },
+  "dependencies": {
+    "pkg-a": "^1.0.0",
+    "pkg-b": "^1.0.0"
+  }
+}

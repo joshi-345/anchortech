@@ -6,6 +6,7 @@ import { getSandboxProvider } from '../core/sandbox';
 import { LocalBehaviorMonitor } from '../core/behavior_monitor';
 import { NpmLockfileParser } from '../core/lockfile_parser';
 import { DependencyDAG } from '../core/dag';
+import { ConflictResolver } from '../core/dag/resolver';
 import { SecretScrubber } from '../core/secret_scrubber';
 import { ASTDiffEngine } from '../core/ast_diff';
 import { AiRepairAgent } from '../core/ai_repair_agent';
@@ -168,6 +169,7 @@ async function runRepairWorkflow(targetPath: string) {
   console.log(`[Anchor CLI] Running initial sandbox build check...`);
   let buildResult = await provider.execute('npm', ['run', 'build']);
 
+  // 2. Lockfile conflict detection + structured resolution
   const lockfilePath = path.join(targetPath, 'package-lock.json');
   let conflictSummary = 'None';
   if (fs.existsSync(lockfilePath)) {
@@ -175,11 +177,28 @@ async function runRepairWorkflow(targetPath: string) {
       const parser = new NpmLockfileParser();
       const lockData = parser.parse(lockfilePath);
       const dag = new DependencyDAG(lockData);
+
       if (dag.conflicts.length > 0) {
-        conflictSummary = JSON.stringify(dag.conflicts, null, 2);
+        const resolver = new ConflictResolver();
+        const resolution = resolver.resolve(dag.conflicts);
+
+        if (resolution.applied) {
+          // Inject npm overrides into the sandbox copy of package.json
+          // so that `npm install` inside the sandbox can succeed.
+          const sandboxPkgRaw = await provider.readFile('package.json');
+          const sandboxPkg = JSON.parse(sandboxPkgRaw);
+          sandboxPkg.overrides = { ...(sandboxPkg.overrides || {}), ...resolution.overridesApplied };
+          await provider.writeFile('package.json', JSON.stringify(sandboxPkg, null, 2));
+          conflictSummary = resolution.summary;
+          console.log(`[Anchor CLI] ConflictResolver: ${resolution.summary}`);
+        } else {
+          // Conflicts detected but resolver had nothing to force — pass raw summary
+          conflictSummary = `${dag.conflicts.length} version conflict(s) detected but could not be auto-resolved: ` +
+            dag.conflicts.map(c => `${c.packageName} (${c.clashes.map(k => k.version).join(' vs ')})`).join('; ');
+        }
       }
     } catch {
-      // Ignore lockfile errors
+      // Lockfile errors are non-fatal; AI will work with what it has
     }
   }
 

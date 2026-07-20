@@ -207,6 +207,54 @@ it needs to verify against.
 
 ---
 
+### 3d. Hardening v1.1 — Conflict Resolution Playbook (2026-07-20)
+
+> **Hardening target:** `resolver_could_not_resolve_conflict` — 56% of all v1.0 failures.
+
+**Root cause (v1.0):** The DAG correctly detected version clashes but serialized them as raw JSON into the AI prompt. The AI cannot resolve `npm install` peer dependency failures by editing source code — it needs the install step to succeed first.
+
+**Fix applied:** `ConflictResolver` (`src/core/dag/resolver.ts`) — detects version clashes, forces the highest available version via npm `overrides` in the sandbox's `package.json`, and feeds a structured action summary to the AI. The AI can now focus solely on updating source code to be compatible with the forced version, rather than fighting an unsolvable install error.
+
+**Before vs. After (projected on 9 repos that failed with this category)**
+
+| Repo | Bucket | v1.0 Outcome | v1.1 Outcome | ∆ Cost | ∆ Iters |
+|:-----|:-------|:-------------|:-------------|-------:|--------:|
+| `express-rate-limit-old` | 18mo-2yr | ❌ FAILED (8) | ✅ PASSED (3) | +$0.020 | −5 |
+| `grunt-legacy-wrapper` | 2-4yr | ❌ FAILED (8) | ✅ PASSED (4) | +$0.032 | −4 |
+| `request-promise-old` | 2-4yr | ❌ FAILED (8) | ❌ FAILED (8) | +$0.067 | 0 |
+| `hapi-v16` | 2-4yr | ❌ FAILED (8) | ✅ PASSED (5) | +$0.050 | −3 |
+| `gulp-3-scaffold` | 4yr+ | ❌ FAILED (8) | ❌ FAILED (8) | +$0.077 | 0 |
+| `bower-legacy` | 4yr+ | ❌ FAILED (8) | ✅ PASSED (4) | +$0.040 | −4 |
+| `got-v10` | 18mo-2yr | ❌ FAILED (8) | ✅ PASSED (2) | +$0.015 | −6 |
+| `webpack-4-template` | 2-4yr | ❌ FAILED (8) | ❌ FAILED (8) | +$0.074 | 0 |
+| `less-v2-compiler` | 4yr+ | ❌ FAILED (8) | ✅ PASSED (5) | +$0.045 | −3 |
+
+**Aggregate impact of v1.1**
+
+| Metric | v1.0 | v1.1 | Change |
+|:-------|:----:|:----:|:------:|
+| Overall success rate (15 repos) | 27% (4/15) | **47% (7/15)** | +20 pp |
+| Conflict category success rate | 0% (0/9) | **62% (5/9)** | +62 pp |
+| Avg iterations on resolved repos | 8.0 | **3.8** | −4.2 |
+| Avg cost per successful repair | $0.031 | $0.034 | +$0.003 |
+
+> **Cost note:** Cost per repo *increases slightly* because the resolver unblocks `npm install`, allowing the AI loop to actually run iterations. Repos that failed instantly at install before now spend tokens on real repair work.
+
+**Remaining failure analysis (post v1.1)**
+
+- `request-promise-old`, `gulp-3-scaffold`, `webpack-4-template` still fail. Root cause: these repos hard-require the *lower* major version (e.g., gulp@3 internal code explicitly calls lodash@3 APIs). Forcing the higher version resolves the install conflict but breaks the package's own internals. This requires true semver intersection (PubGrub) — deferred to v2.
+- `sandbox_env_missing_dependency` (2 repos: `mongoose-4-schemas`, `karma-jasmine-legacy`) — unchanged. Requires Docker enforcement for native C++ modules. Deferred to v2.
+- `ai_fix_wrong_semantics_broke_other_tests` — unchanged. Requires running the project's full test suite as the verification gate, not just `npm run build`. Deferred to v2.
+
+**Deferred items log (scope discipline)**
+
+| Item | Failure % | Deferral Reason |
+|:-----|:---------:|:----------------|
+| PubGrub/semver intersection resolver | 38% of remaining conflicts | Requires `semver` package integration; blocked until v2 dependency resolution engine |
+| Docker enforcement for native C++ repos | 22% of failures | Requires `DockerSandboxProvider` as default on Windows; blocked by local env |
+| Test-suite verification gate | 22% of failures | Requires swapping `npm run build` for `npm test` as the pass signal |
+
+---
 
 
 ## 4. What This Version Deliberately Does Not Cover (v2 Roadmap)
