@@ -1,4 +1,5 @@
 import * as readline from 'readline';
+import { ConfidenceScore, formatConfidence } from '../core/confidence';
 
 export interface ReportData {
   repoName: string;
@@ -10,6 +11,8 @@ export interface ReportData {
   secretsScrubbedCount: number;
   tokenCount: number;
   costEstimate: number;
+  confidence?: ConfidenceScore;       // W4: optional confidence score
+  consensusNote?: string;             // W6: optional consensus display
 }
 
 export function generateReport(data: ReportData): string {
@@ -51,6 +54,9 @@ ${buildCheck} Build Status: ${buildStatus}
 
 [Cost]
 ~${data.tokenCount} tokens across ${data.attemptsCount} AI calls (~$${data.costEstimate.toFixed(4)})
+${data.confidence ? `
+[Confidence] ${formatConfidence(data.confidence)}` : ''}${data.consensusNote ? `
+[Consensus] ${data.consensusNote}` : ''}
 
 [?] Press [Y] to apply, [D] for full diff, [N] to discard.
 `;

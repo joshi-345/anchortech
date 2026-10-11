@@ -1,0 +1,7 @@
+{
+  "name": "fixture-nested-file-error",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node src/index.js"
+  }
+}

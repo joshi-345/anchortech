@@ -2,6 +2,8 @@
 
 import { SandboxProvider } from '../sandbox';
 import { SecretScrubber } from '../secret_scrubber';
+import { applyPatch } from 'diff';
+import { RepairMemory } from '../repair_memory';
 
 export interface LLMRequest {
   prompt: string;
@@ -128,10 +130,18 @@ export interface RepairAgentConfig {
 
 export interface RepairAttempt {
   iteration: number;
+  filePath: string;  // W2: tracks which file this attempt targeted
   fixedCode: string;
   explanation: string;
   compilePassed: boolean;
   stderr: string;
+}
+
+// W3: Patch-based repair output format
+export interface RepairPatch {
+  filePath: string;
+  diff: string;        // unified diff format
+  explanation: string;
 }
 
 export interface RepairResult {
@@ -141,6 +151,7 @@ export interface RepairResult {
   totalTokens: number;
   explanation: string;
   finalCode?: string;
+  confidence?: import('../confidence').ConfidenceScore;  // W4: optional confidence score
 }
 
 export class AiRepairAgent {
@@ -175,13 +186,14 @@ export class AiRepairAgent {
     conflictData = 'None',
     compileCommand = 'npm',
     compileArgs = ['run', 'build'],
-    maxAttempts = 8
+    maxAttempts = 8,
+    patchMode: 'diff' | 'full-file' = 'full-file'  // W3: default full-file for backward compat
   ): Promise<RepairResult> {
     if (!this.provider) {
       throw new Error('No LLM Provider configured. Please set ANTHROPIC_API_KEY or GEMINI_API_KEY in your environment/.env.');
     }
 
-    console.log(`[AiRepairAgent] Starting repair loop using provider: ${this.provider.name}`);
+    console.log(`[AiRepairAgent] Starting repair loop using provider: ${this.provider.name} (patchMode: ${patchMode})`);
     
     let currentStderr = initialStderr;
     const attempts: RepairAttempt[] = [];
@@ -189,6 +201,44 @@ export class AiRepairAgent {
     let totalTokens = 0;
     let success = false;
     let finalExplanation = '';
+
+    // W7: Check repair memory for a previously-successful patch
+    try {
+      const memory = new RepairMemory(sandbox.workspacePath);
+      const fileContent = await sandbox.readFile(filePath);
+      const fileHash = RepairMemory.hashContent(fileContent);
+      const errorSig = memory.normalizeErrorSignature(initialStderr);
+      const cached = memory.lookup(fileHash, errorSig);
+
+      if (cached) {
+        console.log(`[AiRepairAgent] Found cached repair in memory (reused ${cached.timesReused} times). Applying...`);
+        await sandbox.writeFile(filePath, cached.successfulPatch);
+        const verifyResult = await sandbox.execute(compileCommand, compileArgs);
+
+        if (verifyResult.exitCode === 0) {
+          console.log(`[AiRepairAgent] Cached repair verified successfully — zero LLM calls!`);
+          return {
+            success: true,
+            attempts: [{
+              iteration: 0,
+              filePath,
+              fixedCode: cached.successfulPatch,
+              explanation: 'Applied cached repair from memory',
+              compilePassed: true,
+              stderr: ''
+            }],
+            totalCost: 0,
+            totalTokens: 0,
+            explanation: 'Applied cached repair from memory (zero LLM calls)',
+            finalCode: cached.successfulPatch
+          };
+        } else {
+          console.log(`[AiRepairAgent] Cached repair no longer applies (code has changed). Falling through to LLM loop.`);
+        }
+      }
+    } catch {
+      // Memory lookup is best-effort — don't block the repair loop
+    }
 
     for (let iteration = 1; iteration <= maxAttempts; iteration++) {
       console.log(`[AiRepairAgent] Iteration ${iteration}/${maxAttempts} ...`);
@@ -200,6 +250,18 @@ export class AiRepairAgent {
       const attemptHistory = attempts.map(a => 
         `Iteration ${a.iteration}: Suggested Change Explanation: "${a.explanation}". Result Stderr: "${a.stderr}"`
       ).join('\n');
+
+      // W3: Build prompt with output format based on patchMode
+      const outputFormatBlock = patchMode === 'diff'
+        ? `<output_format>
+Respond with ONLY a JSON object: {"file_path": "${filePath}", "diff": "unified diff string", "explanation": "one sentence explanation"}
+The "diff" field must contain a valid unified diff that can be applied with the 'patch' utility.
+No markdown fences, no preamble.
+</output_format>`
+        : `<output_format>
+Respond with ONLY a JSON object: {"file_path": "${filePath}", "new_content": "string", "explanation": "one sentence explanation"}
+No markdown fences, no preamble.
+</output_format>`;
 
       const rawPrompt = `You are a precise code-repair assistant operating inside a sandboxed, verified repair loop.
 
@@ -217,10 +279,7 @@ Prior failed attempts this session: ${attemptHistory}
 - Do not invent APIs that don't exist in the stated library version.
 </constraints>
 
-<output_format>
-Respond with ONLY a JSON object: {"file_path": "${filePath}", "new_content": "string", "explanation": "one sentence explanation"}
-No markdown fences, no preamble.
-</output_format>`;
+${outputFormatBlock}`;
 
       // 3. ENFORCE SECURITY RULE: Scrub secret strings BEFORE sending payload to the API
       const scrubResult = this.scrubber.scrub(rawPrompt);
@@ -242,6 +301,7 @@ No markdown fences, no preamble.
         currentStderr = `Failed to generate a valid JSON object matching format. Error: ${err.message}`;
         attempts.push({
           iteration,
+          filePath,
           fixedCode: fileContent,
           explanation: 'Failed to output valid JSON formatting',
           compilePassed: false,
@@ -251,10 +311,61 @@ No markdown fences, no preamble.
       }
 
       const newContent = parsedResponse.new_content;
+      const diffContent = parsedResponse.diff;
       const explanation = parsedResponse.explanation || 'Applied suggested corrections';
 
+      // W3: Apply based on patchMode
+      let resolvedContent: string;
+
+      if (patchMode === 'diff') {
+        // W3: Diff mode — apply unified diff patch
+        if (typeof diffContent !== 'string' || diffContent.trim().length === 0) {
+          currentStderr = `Model response missing valid "diff" string field.`;
+          attempts.push({
+            iteration,
+            filePath,
+            fixedCode: fileContent,
+            explanation: 'Response failed shape validation (missing/empty diff)',
+            compilePassed: false,
+            stderr: currentStderr
+          });
+          continue;
+        }
+
+        const patched = applyPatch(fileContent, diffContent);
+        if (patched === false) {
+          currentStderr = `Unified diff patch failed to apply cleanly.`;
+          attempts.push({
+            iteration,
+            filePath,
+            fixedCode: fileContent,
+            explanation: 'Diff patch failed to apply',
+            compilePassed: false,
+            stderr: currentStderr
+          });
+          continue;
+        }
+        resolvedContent = patched;
+      } else {
+        // Full-file mode (original behavior)
+        // W1: Guard against malformed model output (missing/non-string/empty new_content)
+        if (typeof newContent !== 'string' || newContent.trim().length === 0) {
+          currentStderr = `Model response missing valid "new_content" string field.`;
+          attempts.push({
+            iteration,
+            filePath,
+            fixedCode: fileContent,
+            explanation: 'Response failed shape validation (missing/empty new_content)',
+            compilePassed: false,
+            stderr: currentStderr
+          });
+          continue;
+        }
+        resolvedContent = newContent;
+      }
+
       // 6. Apply fixed code directly in the sandbox's writable overlay
-      await sandbox.writeFile(filePath, newContent);
+      await sandbox.writeFile(filePath, resolvedContent);
 
       // 7. Verify inside sandbox
       console.log(`[AiRepairAgent] Verifying build...`);
@@ -264,7 +375,8 @@ No markdown fences, no preamble.
       
       attempts.push({
         iteration,
-        fixedCode: newContent,
+        filePath,
+        fixedCode: resolvedContent,
         explanation,
         compilePassed,
         stderr: verifyResult.stderr || verifyResult.stdout
@@ -299,4 +411,121 @@ No markdown fences, no preamble.
     }
     return JSON.parse(cleaned.trim());
   }
+
+  // W6: Multi-model consensus check
+  async checkConsensus(
+    filePath: string,
+    fileContent: string,
+    stderr: string,
+    primaryPatch: RepairPatch,
+    secondaryProvider: LLMProvider
+  ): Promise<ConsensusResult> {
+    console.log(`[AiRepairAgent] Checking consensus with secondary model: ${secondaryProvider.name}`);
+
+    const prompt = `You are a precise code-repair assistant. Another model has proposed a fix for the following error.
+
+<context>
+Error: ${stderr}
+File: ${filePath}
+Current content: ${fileContent}
+</context>
+
+<constraints>
+- Make the SMALLEST possible change that fixes the specific error shown.
+- Do not refactor unrelated code.
+</constraints>
+
+<output_format>
+Respond with ONLY a JSON object: {"file_path": "${filePath}", "diff": "unified diff string", "explanation": "one sentence explanation"}
+No markdown fences, no preamble.
+</output_format>`;
+
+    // Scrub secrets from the consensus prompt too
+    const scrubResult = this.scrubber.scrub(prompt);
+
+    try {
+      const response = await secondaryProvider.query({ prompt: scrubResult.scrubbedContent });
+
+      let parsedResponse: any;
+      try {
+        parsedResponse = this.cleanAndParseJson(response.rawText);
+      } catch {
+        return {
+          agreement: false,
+          primaryPatch,
+          divergenceNote: 'Secondary model returned unparseable response'
+        };
+      }
+
+      const secondaryPatch: RepairPatch = {
+        filePath: parsedResponse.file_path || filePath,
+        diff: parsedResponse.diff || parsedResponse.new_content || '',
+        explanation: parsedResponse.explanation || ''
+      };
+
+      // Compare: do both patches target the same lines?
+      const agreement = this.patchesAgree(primaryPatch, secondaryPatch);
+
+      return {
+        agreement,
+        primaryPatch,
+        secondaryPatch,
+        divergenceNote: agreement
+          ? undefined
+          : `Primary: "${primaryPatch.explanation}" vs Secondary: "${secondaryPatch.explanation}"`
+      };
+    } catch (err: any) {
+      return {
+        agreement: false,
+        primaryPatch,
+        divergenceNote: `Secondary model query failed: ${err.message}`
+      };
+    }
+  }
+
+  /**
+   * Simple heuristic: patches agree if their explanations share at least one
+   * significant word (>4 chars), or if both diffs touch the same line numbers.
+   */
+  private patchesAgree(a: RepairPatch, b: RepairPatch): boolean {
+    // Extract significant words from explanations
+    const wordsA = new Set(a.explanation.toLowerCase().split(/\s+/).filter(w => w.length > 4));
+    const wordsB = new Set(b.explanation.toLowerCase().split(/\s+/).filter(w => w.length > 4));
+
+    for (const word of wordsA) {
+      if (wordsB.has(word)) {
+        return true;
+      }
+    }
+
+    // Also check if both diffs mention the same line markers
+    const linesA = this.extractDiffLineNumbers(a.diff);
+    const linesB = this.extractDiffLineNumbers(b.diff);
+
+    if (linesA.length > 0 && linesB.length > 0) {
+      for (const line of linesA) {
+        if (linesB.includes(line)) return true;
+      }
+    }
+
+    return false;
+  }
+
+  private extractDiffLineNumbers(diff: string): number[] {
+    const lines: number[] = [];
+    const hunkPattern = /@@\s*-(\d+)/g;
+    let match;
+    while ((match = hunkPattern.exec(diff)) !== null) {
+      lines.push(parseInt(match[1], 10));
+    }
+    return lines;
+  }
+}
+
+// W6: Consensus result from comparing two model patches
+export interface ConsensusResult {
+  agreement: boolean;
+  primaryPatch: RepairPatch;
+  secondaryPatch?: RepairPatch;
+  divergenceNote?: string;
 }

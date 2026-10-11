@@ -8,15 +8,29 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "ts-node tests/rot_bench_mini/index.ts"
+    "test": "npm run test:bench && npm run test:repair-agent && npm run test:w1-guard && npm run test:ast-diff && npm run test:behavior && npm run test:lockfile && npm run test:resolver && npm run test:sandbox && npm run test:scrubber && npm run test:error-locator && npm run test:confidence && npm run test:repair-planner",
+    "test:bench": "ts-node src/core/bench/index.ts",
+    "test:repair-agent": "ts-node tests/ai_repair_agent.test.ts",
+    "test:w1-guard": "ts-node tests/test_w1_unguarded_write.ts",
+    "test:ast-diff": "ts-node tests/test_ast_diff.ts",
+    "test:behavior": "ts-node tests/test_behavior.ts",
+    "test:lockfile": "ts-node tests/test_lockfile.ts",
+    "test:resolver": "ts-node tests/test_resolver.ts",
+    "test:sandbox": "ts-node tests/test_sandbox.ts",
+    "test:scrubber": "ts-node tests/test_scrubber.ts",
+    "test:error-locator": "ts-node tests/error_locator.test.ts",
+    "test:confidence": "ts-node tests/confidence.test.ts",
+    "test:repair-planner": "ts-node tests/repair_planner.test.ts"
   },
   "dependencies": {
     "commander": "^12.0.0",
+    "diff": "^9.0.0",
     "dotenv": "^16.4.5",
     "tree-sitter-wasms": "^0.1.13",
     "web-tree-sitter": "^0.22.2"
   },
   "devDependencies": {
+    "@types/diff": "^7.0.2",
     "@types/node": "^20.11.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.3.3"

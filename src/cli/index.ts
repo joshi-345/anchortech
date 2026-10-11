@@ -9,9 +9,10 @@ import { DependencyDAG } from '../core/dag';
 import { ConflictResolver } from '../core/dag/resolver';
 import { SecretScrubber } from '../core/secret_scrubber';
 import { ASTDiffEngine } from '../core/ast_diff';
-import { AiRepairAgent } from '../core/ai_repair_agent';
+import { AiRepairAgent, AnthropicLLMProvider, GeminiLLMProvider, ConsensusResult, RepairPatch } from '../core/ai_repair_agent';
+import { ErrorLocator } from '../core/error_locator';
 import { generateReport, promptUserDecision, ReportData } from '../reports';
-import { runRotBenchMini } from '../../tests/rot_bench_mini';
+import { runRotBenchMini } from '../core/bench';
 
 // Load environment variables from .env file if available
 dotenv.config();
@@ -64,10 +65,11 @@ program
   .command('upgrade [path]')
   .description('Attempt automated AI repair and dependency upgrade inside the sandbox')
   .option('-s, --sandbox <type>', 'Sandbox provider: local or docker', 'local')
-  .action(async (targetPath?: string, options?: { sandbox: string }) => {
+  .option('--no-consensus', 'Skip multi-model consensus check (saves one LLM call)')
+  .action(async (targetPath?: string, options?: { sandbox: string; consensus: boolean }) => {
     const resolvedPath = path.resolve(targetPath || '.');
     console.log(`[Anchor CLI] Running automated repair workflow on: ${resolvedPath}`);
-    await runRepairWorkflow(resolvedPath);
+    await runRepairWorkflow(resolvedPath, options?.consensus !== false);
   });
 
 /**
@@ -158,7 +160,7 @@ async function runDiagnostics(targetPath: string) {
 /**
  * Repair Workflow Helper
  */
-async function runRepairWorkflow(targetPath: string) {
+async function runRepairWorkflow(targetPath: string, enableConsensus: boolean = true) {
   const repoName = path.basename(targetPath);
   const provider = await getSandboxProvider(targetPath);
   await provider.initialize();
@@ -202,8 +204,35 @@ async function runRepairWorkflow(targetPath: string) {
     }
   }
 
-  // Identify file to fix
-  const targetFile = fs.existsSync(path.join(targetPath, 'index.js')) ? 'index.js' : 'src/index.js';
+  // W2: Use ErrorLocator to find the actual broken file(s) instead of hardcoding index.js
+  const locator = new ErrorLocator();
+  const locatedErrors = locator.locate(buildResult.stderr || buildResult.stdout, targetPath);
+
+  // W2: Short-circuit on missing dependency — not a code fix
+  const topMatch = locatedErrors[0];
+  if (topMatch?.missingDependency) {
+    console.log(`[Anchor CLI] Build failure is a missing dependency ("${topMatch.rawMessage}"), not a code defect. Skipping AI repair — run your package manager's install step instead.`);
+
+    const reportData: ReportData = {
+      repoName,
+      success: false,
+      attemptsCount: 0,
+      exitCode: buildResult.exitCode,
+      astDiffDerivedBullets: [`Missing dependency: ${topMatch.rawMessage}`],
+      outboundConnections: [],
+      secretsScrubbedCount: 0,
+      tokenCount: 0,
+      costEstimate: 0
+    };
+    console.log(generateReport(reportData));
+    await provider.cleanup();
+    return;
+  }
+
+  // W2: Use located file or fall back to the original existence check
+  const targetFile = topMatch
+    ? topMatch.filePath
+    : locator.getFallbackTargetFile(targetPath);
   const oldContent = fs.existsSync(path.join(targetPath, targetFile)) 
     ? fs.readFileSync(path.join(targetPath, targetFile), 'utf8') 
     : '';
@@ -253,6 +282,42 @@ async function runRepairWorkflow(targetPath: string) {
   const scrubber = new SecretScrubber();
   const scrubCheck = scrubber.scrub(oldContent);
 
+  // W6: Multi-model consensus check
+  let consensusNote: string | undefined;
+  if (enableConsensus && repairResult.success && repairResult.finalCode) {
+    const anthropicKey = process.env.ANTHROPIC_API_KEY;
+    const geminiKey = process.env.GEMINI_API_KEY;
+
+    if (anthropicKey && geminiKey) {
+      // Determine which is the secondary provider
+      const agent = new AiRepairAgent({ apiKey: 'unused' });
+      const primaryIsAnthropic = !!anthropicKey; // primary auto-selects anthropic first
+      const secondaryProvider = primaryIsAnthropic
+        ? new GeminiLLMProvider(geminiKey)
+        : new AnthropicLLMProvider(anthropicKey);
+
+      const primaryPatch: RepairPatch = {
+        filePath: targetFile,
+        diff: repairResult.finalCode,
+        explanation: repairResult.explanation
+      };
+
+      try {
+        const consensus = await agent.checkConsensus(
+          targetFile, oldContent,
+          buildResult.stderr || buildResult.stdout,
+          primaryPatch, secondaryProvider
+        );
+
+        consensusNote = consensus.agreement
+          ? '✔ Both models agree on the fix'
+          : `⚠ Models diverge — review carefully. ${consensus.divergenceNote || ''}`;
+      } catch (err: any) {
+        consensusNote = `⚠ Consensus check failed: ${err.message}`;
+      }
+    }
+  }
+
   const reportData: ReportData = {
     repoName,
     success: repairResult.success,
@@ -262,7 +327,9 @@ async function runRepairWorkflow(targetPath: string) {
     outboundConnections: outboundCalls,
     secretsScrubbedCount: scrubCheck.secretsCount,
     tokenCount: repairResult.totalTokens,
-    costEstimate: repairResult.totalCost
+    costEstimate: repairResult.totalCost,
+    confidence: repairResult.confidence,
+    consensusNote
   };
 
   console.log(generateReport(reportData));

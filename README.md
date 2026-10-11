@@ -79,22 +79,49 @@ npx.cmd ts-node src/cli/index.ts clone https://github.com/example/broken-repo.gi
 npx.cmd ts-node src/cli/index.ts bench
 ```
 
+### TypeScript Build Policy
+
+> **Always use `npm run build`** — never bare `npx tsc`.
+>
+> `npx tsc` may resolve to a globally-cached TypeScript version (e.g., 6.0.x) that differs from
+> the lockfile-pinned version (5.9.3). This produces different, misleading error surfaces.
+> All TypeScript compilation for this project must go through `npm run build`, which uses
+> `node_modules/.bin/tsc` — the project-local, lockfile-pinned binary.
+
 ---
 
 ## 3. Benchmark Evaluation
 
-### 3a. Synthetic Component Tests (Rot-Bench-Mini)
+### 3a. Subsystem Verification (Rot-Bench-Mini)
 
-*Tests individual pipeline components in isolation using purpose-built fixtures. These pass 100% because the fixtures are designed to match v1's exact capability.*
+*Tests individual pipeline components — AST diff, lockfile parser, secret scrubber, behavior monitor — in isolation using purpose-built fixtures. These pass 100% because the fixtures are designed to match v1's exact capability. **This harness does NOT exercise the AI repair loop** (no LLM calls are made); for repair loop coverage see `test:repair-agent` below.*
 
-| Fixture | Status | Iterations | Network Violations | Secrets Scrubbed |
-|:--------|:------:|:----------:|:-----------------:|:----------------:|
-| `fixture-callback-deprecated` | ✅ PASS | 1 | 0 | 0 |
-| `fixture-conflict` | ✅ PASS | 1 | 0 | 0 |
-| `fixture-secrets` | ✅ PASS | 1 | 0 | 3 |
-| `fixture-network-exfil` | ✅ PASS | 1 | 1 | 0 |
+| Fixture | Subsystem Tested | Status | Iterations | Network Violations | Secrets Scrubbed |
+|:--------|:----------------|:------:|:----------:|:-----------------:|:----------------:|
+| `fixture-callback-deprecated` | AST diff engine | ✅ PASS | 1 | 0 | 0 |
+| `fixture-conflict` | Lockfile parser + DAG conflict detector | ✅ PASS | 1 | 0 | 0 |
+| `fixture-secrets` | Secret scrubber (regex + Shannon entropy) | ✅ PASS | 1 | 0 | 3 |
+| `fixture-network-exfil` | Behavior monitor / preload.js interception | ✅ PASS | 1 | 1 | 0 |
 
-Run: `npx.cmd ts-node src/cli/index.ts bench`
+Run: `npm run test:bench`
+
+### Test Coverage Matrix
+
+| Test File | Module Covered | `npm test` Script |
+|:----------|:---------------|:------------------|
+| `src/core/bench/index.ts` | AST diff, lockfile parser, DAG conflicts, secret scrubber, behavior monitor | `test:bench` |
+| `tests/ai_repair_agent.test.ts` | AI repair loop (iteration cap, early exit, cost/token tracking) | `test:repair-agent` |
+| `tests/test_ast_diff.ts` | `ASTDiffEngine` structural diffing (import/function/class change isolation) | `test:ast-diff` |
+| `tests/test_behavior.ts` | `LocalBehaviorMonitor` + sandbox preload interception | `test:behavior` |
+| `tests/test_lockfile.ts` | `NpmLockfileParser` + `DependencyDAG` conflict detection | `test:lockfile` |
+| `tests/test_resolver.ts` | `ConflictResolver` (version forcing, multi-package, edge cases — 9 assertions) | `test:resolver` |
+| `tests/test_sandbox.ts` | `SandboxProvider` (file I/O, command execution, junction safety, cleanup) | `test:sandbox` |
+| `tests/test_scrubber.ts` | `SecretScrubber` (pattern matching, entropy detection, false-positive safety) | `test:scrubber` |
+| `tests/error_locator.test.ts` | Error location parsing *(W2 — planned)* | — |
+| `tests/repair_planner.test.ts` | Repair planner orchestration *(W5 — planned)* | — |
+| `tests/confidence_score.test.ts` | Confidence scoring *(W4 — planned)* | — |
+
+Run all tests: `npm test`
 
 ---
 
